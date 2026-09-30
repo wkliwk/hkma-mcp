@@ -48,6 +48,22 @@ By default this registers the server for the current project directory only. To 
 
 Restart Claude Desktop after editing.
 
+**Codex CLI:**
+
+```bash
+codex mcp add hkma -- npx -y hkma-mcp
+```
+
+Or edit `~/.codex/config.toml` directly:
+
+```toml
+[mcp_servers.hkma]
+command = "npx"
+args = ["-y", "hkma-mcp"]
+```
+
+**Any other MCP client:** this is a standard stdio MCP server with no environment variables or secrets required — point your client's config at `npx -y hkma-mcp` the same way as above.
+
 <details>
 <summary>Build from source instead</summary>
 
