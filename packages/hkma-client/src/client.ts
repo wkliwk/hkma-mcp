@@ -42,7 +42,12 @@ export interface FetchResult<T> {
   asOf: string;
   /** Data source id, so callers can attribute the figure. */
   sourceId: string;
+  /** Records dropped for failing the schema, on a live read. Absent when none. */
+  skipped?: number;
 }
+
+/** Above this share of invalid records the dataset is treated as a format change. */
+export const MAX_INVALID_RATIO = 0.05;
 
 /**
  * Client for the HKMA public API.
@@ -86,7 +91,7 @@ export class HkmaClient {
 
     try {
       const page = await fetchPage(url, this.#options);
-      const records = page.records.map((record) => definition.schema.parse(record));
+      const { records, skipped } = this.#parseRecords(definition, page.records, url);
       this.#cache.set(url, records, definition.ttlMs);
       return {
         records,
@@ -94,6 +99,7 @@ export class HkmaClient {
         ageSeconds: 0,
         asOf: new Date(this.#clock()).toISOString(),
         sourceId: definition.sourceId,
+        ...(skipped > 0 ? { skipped } : {}),
       };
     } catch (error) {
       const fallback = this.#staleFallback<unknown[]>(url, error);
@@ -144,11 +150,13 @@ export class HkmaClient {
       // of the call here would present day-old cached pages as current and
       // defeat the whole point of as_of (#34).
       let anyStale = false;
+      let skipped = 0;
       let oldestFetchedAt = this.#clock();
       for (let offset = 0; all.length < maxRecords; offset += pageSize) {
         const page = await this.fetch(endpointId, { ...params, pagesize: pageSize, offset });
         all.push(...page.records);
         if (page.stale) anyStale = true;
+        skipped += page.skipped ?? 0;
         oldestFetchedAt = Math.min(oldestFetchedAt, Date.parse(page.asOf));
         // A page smaller than requested means there is nothing left to read.
         if (page.records.length < pageSize) break;
@@ -164,6 +172,7 @@ export class HkmaClient {
         ageSeconds: Math.floor((this.#clock() - oldestFetchedAt) / 1000),
         asOf: new Date(oldestFetchedAt).toISOString(),
         sourceId: definition.sourceId,
+        ...(skipped > 0 ? { skipped } : {}),
       };
     } catch (error) {
       const fallback = this.#staleFallback<unknown[]>(cacheKey, error);
@@ -218,6 +227,7 @@ export class HkmaClient {
       const all: unknown[] = [];
       // Same reasoning as fetchAll: the aggregate inherits its stalest page.
       let anyStale = false;
+      let skipped = 0;
       let oldestFetchedAt = this.#clock();
       for (let offset = 0; all.length < maxRecords; offset += pageSize) {
         const page = await this.fetch(endpointId, {
@@ -229,6 +239,7 @@ export class HkmaClient {
         });
         all.push(...page.records);
         if (page.stale) anyStale = true;
+        skipped += page.skipped ?? 0;
         oldestFetchedAt = Math.min(oldestFetchedAt, Date.parse(page.asOf));
         if (page.records.length < pageSize) break;
         if (oldestNeeded !== undefined) {
@@ -248,6 +259,7 @@ export class HkmaClient {
         ageSeconds: Math.floor((this.#clock() - oldestFetchedAt) / 1000),
         asOf: new Date(oldestFetchedAt).toISOString(),
         sourceId: definition.sourceId,
+        ...(skipped > 0 ? { skipped } : {}),
       };
     } catch (error) {
       const fallback = this.#staleFallback<unknown[]>(cacheKey, error);
@@ -266,6 +278,40 @@ export class HkmaClient {
 
   get cache(): TtlCache {
     return this.#cache;
+  }
+
+  /**
+   * Validate records one by one. A single malformed record must not take the
+   * whole dataset down, but a wholesale mismatch means the upstream format
+   * changed and is reported as `schema_mismatch` (which allows stale fallback).
+   * Only the count is logged — never record contents or zod issue text.
+   */
+  #parseRecords(
+    definition: EndpointDefinition<unknown>,
+    raw: unknown[],
+    url: string,
+  ): { records: unknown[]; skipped: number } {
+    const records: unknown[] = [];
+    let skipped = 0;
+    for (const record of raw) {
+      const parsed = definition.schema.safeParse(record);
+      if (parsed.success) records.push(parsed.data);
+      else skipped += 1;
+    }
+    if (skipped > 0) {
+      process.stderr.write(`hkma-client: skipped ${skipped} of ${raw.length} malformed records\n`);
+    }
+    if (skipped > 0 && skipped / raw.length > MAX_INVALID_RATIO) {
+      throw new HkmaError({
+        kind: 'schema_mismatch',
+        message: 'HKMA API records did not match the expected structure.',
+        agentHint:
+          'The API responded with an unexpected structure, which usually means the upstream ' +
+          'format changed. Report that the data could not be read rather than guessing at it.',
+        endpoint: url,
+      });
+    }
+    return { records, skipped };
   }
 
   #applyDefaults(definition: EndpointDefinition<unknown>, params: QueryParams): QueryParams {
@@ -290,7 +336,10 @@ export class HkmaClient {
    */
   #staleFallback<T>(key: string, error: unknown): CachedValue<T> | undefined {
     if (this.#options.staleOnError === false) return undefined;
-    if (!(error instanceof HkmaError) || !error.isTransient) return undefined;
+    if (!(error instanceof HkmaError)) return undefined;
+    // A schema change is the upstream's fault, not the caller's: day-old data
+    // beats failing (#50).
+    if (!error.isTransient && error.kind !== 'schema_mismatch') return undefined;
     return this.#cache.getStale<T>(key);
   }
 }

@@ -1,7 +1,6 @@
 import {
   type BankLocation,
   type HkmaClient,
-  HkmaError,
   LIMIT_DEFAULT,
   LIMIT_MAX,
   LocationQueryError,
@@ -33,6 +32,12 @@ const DISTRICT_IDS = [
   'islands',
 ] as const;
 
+/** Free-text fields: HK place and bank names never need more than this. */
+const TEXT_MAX = 100;
+/** Hong Kong is well under 100 km across; a larger radius is a mistake, not a query. */
+const RADIUS_KM_MAX = 100;
+const text = () => z.string().trim().max(TEXT_MAX, `Must be at most ${TEXT_MAX} characters.`);
+
 const ENDPOINT_BY_TYPE = {
   atm: 'atmLocator',
   branch: 'branchLocator',
@@ -56,8 +61,7 @@ const inputShape = {
       'What kind of place. "atm" for cash machines, "branch" for staffed branches, ' +
         '"self_service" for self-service banking points, "any" for all three.',
     ),
-  place: z
-    .string()
+  place: text()
     .optional()
     .describe(
       'District or neighbourhood, English or Chinese. Accepts what people actually say — ' +
@@ -67,46 +71,50 @@ const inputShape = {
   districts: z
     .array(z.enum(DISTRICT_IDS))
     .nonempty()
+    .max(DISTRICT_IDS.length)
     .optional()
     .describe(
       "Canonical district ids selected from the user's place. Map neighbourhoods, malls, estates " +
         'and slang yourself; return every district for a region such as 九龍, 港島 or 新界. ' +
         'Omit for all Hong Kong. Do not pass an empty array.',
     ),
-  place_label: z
-    .string()
+  place_label: text()
     .optional()
     .describe(
       'The place exactly as the user said it, such as 旺角 or 太子; used to rank matching addresses.',
     ),
-  district: z.string().optional().describe('Alias for place.'),
+  district: text().optional().describe('Alias for place.'),
   service_type: z
     .enum(['atm', 'branch', 'self_service', 'any'])
     .optional()
     .describe('Alias for type.'),
-  bank: z
-    .string()
+  bank: text()
     .optional()
     .describe(
       'Bank name in any common form: "HSBC", "滙豐", "Hang Seng", "恒生", "BOC", "中銀". ' +
         'Omit to search every bank. An ambiguous name returns the candidates rather than guessing.',
     ),
-  currency: z
-    .string()
+  currency: text()
     .optional()
     .describe('Only machines dispensing this currency, e.g. "RMB" or "USD". ATMs only.'),
   near: z
-    .object({ lat: z.number(), lon: z.number() })
+    .object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) })
     .optional()
     .describe(
       'Reference point. When given, results are sorted nearest first and each carries ' +
         'distance_km. Use when the user asks for the closest one.',
     ),
-  radius_km: z.number().positive().optional().describe('Only with near: maximum distance in km.'),
+  radius_km: z
+    .number()
+    .positive()
+    .max(RADIUS_KM_MAX)
+    .optional()
+    .describe('Only with near: maximum distance in km.'),
   limit: z
     .number()
     .int()
     .positive()
+    .max(LIMIT_MAX)
     .default(LIMIT_DEFAULT)
     .describe(`How many to return. Default ${LIMIT_DEFAULT}, capped at ${LIMIT_MAX}.`),
   response_format: z
@@ -158,7 +166,7 @@ export function registerFindBankLocation(server: McpServer, client: HkmaClient):
         'For natural-language places, map the place to every covering district id in districts, ' +
         'and preserve the user wording in place_label. A neighbourhood uses one district; a region ' +
         'such as 九龍, 港島 or 新界 can use several.\n\n' +
-        'Use hk_get_bank_contact instead when the user wants a phone number rather than a place.',
+        'This tool returns locations only; it does not provide phone numbers or hotlines.',
       inputSchema,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -184,6 +192,7 @@ export async function handleFindBankLocation(
     const sources: TypedRecords[] = [];
     const unavailable: string[] = [];
     let stale = false;
+    let skipped = 0;
     let maxAgeSeconds = 0;
     // The oldest source decides: a response is only as current as its stalest part.
     let oldestAsOf: string | undefined;
@@ -192,16 +201,18 @@ export async function handleFindBankLocation(
       try {
         const page = await client.fetchAll(ENDPOINT_BY_TYPE[type], { lang: args.lang });
         sources.push({ type, records: page.records as BankLocation[] });
+        skipped += page.skipped ?? 0;
         if (oldestAsOf === undefined || page.asOf < oldestAsOf) oldestAsOf = page.asOf;
         if (page.stale) {
           stale = true;
           maxAgeSeconds = Math.max(maxAgeSeconds, page.ageSeconds);
         }
-      } catch (error) {
+      } catch {
         // One dataset being down must not fail the whole search — the other
         // two still answer most questions.
+        // Any failure (including an unexpected non-HkmaError) marks this dataset
+        // unavailable; internal error text never reaches the model (#50).
         unavailable.push(type);
-        if (!(error instanceof HkmaError)) throw error;
       }
     }
 
@@ -240,6 +251,12 @@ export async function handleFindBankLocation(
             }
           : {}),
         ...(unavailable.length > 0 ? { unavailable_types: unavailable } : {}),
+        ...(skipped > 0
+          ? {
+              skipped_records: skipped,
+              skipped_note: `${skipped} upstream record(s) were malformed and skipped; results may be incomplete.`,
+            }
+          : {}),
       };
 
       return {
@@ -250,9 +267,16 @@ export async function handleFindBankLocation(
       if (error instanceof LocationQueryError) {
         return errorResult(error.message, error.agentHint, error.candidates);
       }
-      throw error;
+      return internalErrorResult();
     }
   }
+}
+
+function internalErrorResult() {
+  return errorResult(
+    'Unexpected internal error.',
+    'Retry once. If it persists, tell the user the lookup failed; do not guess an answer.',
+  );
 }
 
 function errorResult(message: string, agentHint: string, candidates?: string[]) {

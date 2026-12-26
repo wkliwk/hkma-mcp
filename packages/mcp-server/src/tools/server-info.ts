@@ -30,7 +30,11 @@ export function buildServerInfo(): ServerInfo {
       requires_auth: source.requiresAuth,
       freshness: source.freshness,
     })),
-    capabilities: ['Report which data sources are configured and how fresh each one is'],
+    capabilities: [
+      'hk_find_bank_location: find ATMs, branches and self-service points by district, bank, currency or distance',
+      'hk_get_interest_rates: HIBOR and HKD reference rates, latest or over a date range',
+      'hk_server_info: report the data sources and how fresh each one is',
+    ],
     as_of: new Date().toISOString(),
     limitations: [
       'Reads published data only — no bank credentials, no login, no account balances',
