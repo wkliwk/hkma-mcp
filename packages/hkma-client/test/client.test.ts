@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TtlCache } from '../src/cache.js';
 import { HkmaClient } from '../src/client.js';
 import { buildUrl, ENDPOINTS } from '../src/endpoints.js';
-import type { HkmaError } from '../src/errors.js';
+import { HkmaError } from '../src/errors.js';
 import {
   badGatewayResponse,
   jsonResponse,
@@ -342,5 +342,57 @@ describe('HkmaClient', () => {
   it('omits lang for endpoints that do not support it', () => {
     expect(buildUrl(ENDPOINTS.hiborDaily, { lang: 'tc' })).not.toMatch(/lang=/);
     expect(buildUrl(ENDPOINTS.atmLocator, { lang: 'tc' })).toMatch(/lang=tc/);
+  });
+});
+
+describe('HkmaClient request coalescing (#48)', () => {
+  it('shares one upstream request between simultaneous identical calls', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      await gate;
+      return jsonResponse(readFixture('atm-locator-en.json'));
+    }) as unknown as typeof fetch;
+    const client = new HkmaClient({ fetchImpl, sleep: noSleep });
+
+    const both = Promise.all([client.fetch('atmLocator'), client.fetch('atmLocator')]);
+    release();
+    const [a, b] = await both;
+
+    expect(calls).toBe(1);
+    expect(a.records).toEqual(b.records);
+  });
+
+  it('allows at most two upstream requests in flight', async () => {
+    let active = 0;
+    let peak = 0;
+    const fetchImpl = (async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+      return jsonResponse(readFixture('atm-locator-en.json'));
+    }) as unknown as typeof fetch;
+    const client = new HkmaClient({ fetchImpl, sleep: noSleep });
+
+    await Promise.all(
+      [0, 1, 2, 3, 4].map((offset) => client.fetch('atmLocator', { pagesize: 1, offset })),
+    );
+    expect(peak).toBe(2);
+  });
+
+  it('does not keep a failed request in flight', async () => {
+    const { fetchImpl, calls } = scriptedFetch([
+      timeoutStep,
+      () => jsonResponse(readFixture('atm-locator-en.json')),
+    ]);
+    const client = new HkmaClient({ fetchImpl, sleep: noSleep, maxRetries: 0 });
+    await expect(client.fetch('atmLocator')).rejects.toBeInstanceOf(HkmaError);
+    await expect(client.fetch('atmLocator')).resolves.toBeDefined();
+    expect(calls).toHaveLength(2);
   });
 });
