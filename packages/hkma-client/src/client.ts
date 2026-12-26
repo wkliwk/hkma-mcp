@@ -44,6 +44,9 @@ export interface FetchResult<T> {
   sourceId: string;
 }
 
+/** Upstream requests allowed in flight at once. HKMA is a shared government API. */
+const MAX_CONCURRENT_REQUESTS = 2;
+
 /**
  * Client for the HKMA public API.
  *
@@ -54,6 +57,10 @@ export class HkmaClient {
   readonly #cache: TtlCache;
   readonly #options: HkmaClientOptions;
   readonly #clock: () => number;
+  /** Identical cold-cache calls share one upstream request. */
+  readonly #inflight = new Map<string, Promise<FetchResult<unknown>>>();
+  #active = 0;
+  readonly #waiting: (() => void)[] = [];
 
   constructor(options: HkmaClientOptions = {}) {
     this.#clock = options.now ?? Date.now;
@@ -73,6 +80,22 @@ export class HkmaClient {
     const effective = this.#applyDefaults(definition, params);
     const url = buildUrl(definition, effective);
 
+    // Two concurrent callers on a cold cache must not each hit the upstream.
+    const pending = this.#inflight.get(url);
+    if (pending !== undefined) return pending;
+    const request = this.#fetchUncoalesced(definition, url);
+    this.#inflight.set(url, request);
+    try {
+      return await request;
+    } finally {
+      this.#inflight.delete(url);
+    }
+  }
+
+  async #fetchUncoalesced(
+    definition: EndpointDefinition<unknown>,
+    url: string,
+  ): Promise<FetchResult<unknown>> {
     const fresh = this.#cache.get<unknown[]>(url);
     if (fresh !== undefined) {
       return {
@@ -85,7 +108,7 @@ export class HkmaClient {
     }
 
     try {
-      const page = await fetchPage(url, this.#options);
+      const page = await this.#limited(() => fetchPage(url, this.#options));
       const records = page.records.map((record) => definition.schema.parse(record));
       this.#cache.set(url, records, definition.ttlMs);
       return {
@@ -266,6 +289,23 @@ export class HkmaClient {
 
   get cache(): TtlCache {
     return this.#cache;
+  }
+
+  /** Run at most MAX_CONCURRENT_REQUESTS upstream calls at once. */
+  async #limited<T>(task: () => Promise<T>): Promise<T> {
+    if (this.#active >= MAX_CONCURRENT_REQUESTS) {
+      // The releasing task hands its slot straight to us, so the count never dips.
+      await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    } else {
+      this.#active += 1;
+    }
+    try {
+      return await task();
+    } finally {
+      const next = this.#waiting.shift();
+      if (next === undefined) this.#active -= 1;
+      else next();
+    }
   }
 
   #applyDefaults(definition: EndpointDefinition<unknown>, params: QueryParams): QueryParams {

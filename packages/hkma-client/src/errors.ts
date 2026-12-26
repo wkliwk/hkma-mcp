@@ -16,6 +16,10 @@ export type HkmaErrorKind =
   | 'upstream_unavailable'
   /** HTTP 200 but the body was not JSON — in practice a 502 HTML page. Transient. */
   | 'malformed_response'
+  /** HTTP 429. The upstream asked us to slow down. Transient. */
+  | 'rate_limited'
+  /** Response body exceeded the byte cap. Not retried: it would be just as large. */
+  | 'response_too_large'
   /** HTTP 4xx. The request itself is wrong; retrying will not help. */
   | 'bad_request'
   /** HTTP 200 with `header.success === false`. May or may not be the caller's fault. */
@@ -28,6 +32,7 @@ const TRANSIENT: ReadonlySet<HkmaErrorKind> = new Set<HkmaErrorKind>([
   'network',
   'upstream_unavailable',
   'malformed_response',
+  'rate_limited',
 ]);
 
 export interface HkmaErrorOptions {
