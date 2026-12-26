@@ -29,9 +29,20 @@ claude mcp add hkma -- npx -y hkma-mcp
 
 That's it — no clone, no build, nothing else to install. `npx` fetches the package on first run and caches it.
 
-Then just ask, in Cantonese or English: *"邊度有ATM喺中環?"* or *"3個月HIBOR而家幾多?"* (In a script or CI, non-interactive `claude -p` needs the tools named explicitly: add `--allowedTools mcp__hkma__hk_find_bank_location,mcp__hkma__hk_get_interest_rates,mcp__hkma__hk_server_info`.)
+Then start the interactive `claude` and just ask, in Cantonese or English: *"邊度有ATM喺中環?"* or *"3個月HIBOR而家幾多?"* The first time a tool is used, Claude Code asks you to approve it inline.
 
-By default this registers the server for the current project directory only. To make it available everywhere, add `--scope user` to the command above.
+Non-interactive `claude -p` has no one to approve the prompt, so it stalls instead of answering unless the tools are allowed up front:
+
+```bash
+claude -p "邊度有ATM喺中環?" \
+  --allowedTools mcp__hkma__hk_find_bank_location,mcp__hkma__hk_get_interest_rates,mcp__hkma__hk_server_info
+```
+
+**Scope:** without `--scope`, `claude mcp add` uses the default `local` scope, which registers the server for the current project directory only. If you later open Claude Code from another directory, `hkma` will not appear. To have it in every directory, add `--scope user` (the tradeoff: it is then loaded in all your projects, not just one):
+
+```bash
+claude mcp add --scope user hkma -- npx -y hkma-mcp
+```
 
 **Claude Desktop:** add to your MCP config (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS):
 
@@ -67,7 +78,7 @@ args = ["-y", "hkma-mcp"]
 <details>
 <summary>Build from source instead</summary>
 
-For contributing, or to run a version newer than the last npm release:
+For contributing, or to run a version newer than the last npm release. This path needs **pnpm** in addition to Node ≥ 22 (the repo pins it via `packageManager` in `package.json`); install it with `npm i -g pnpm` or `corepack enable` before running the commands below.
 
 ```bash
 git clone https://github.com/wkliwk/hkma-mcp.git
@@ -75,8 +86,6 @@ cd hkma-mcp
 pnpm install && pnpm build
 claude mcp add hkma -- node "$(pwd)/packages/mcp-server/dist/index.js"
 ```
-
-This requires pnpm (`npm i -g pnpm`) in addition to Node ≥ 22.
 
 </details>
 
