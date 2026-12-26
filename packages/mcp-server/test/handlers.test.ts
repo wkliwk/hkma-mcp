@@ -326,3 +326,94 @@ describe('hk_get_interest_rates handler', () => {
     expect(typeof body.latest?.value).toBe('number');
   });
 });
+
+describe('malformed records and unexpected errors (#50)', () => {
+  const atm = () =>
+    JSON.parse(fixture('atm-locator-en.json')) as {
+      result: { records: Record<string, unknown>[] };
+    };
+  const withNumericLatitude = (all: boolean) => {
+    const body = atm();
+    const targets = all ? body.result.records : body.result.records.slice(0, 1);
+    for (const r of targets) r.latitude = 22.3;
+    return JSON.stringify(body);
+  };
+  const emptyOther = JSON.stringify({
+    header: { success: true },
+    result: { datasize: 0, records: [] },
+  });
+
+  it('returns valid records and notes the skipped count when one record is malformed', async () => {
+    const { fetchImpl } = routedFetch({
+      'banks-atm-locator': () => json(withNumericLatitude(false)),
+    });
+    const client = new HkmaClient({ fetchImpl, sleep: noSleep, maxRetries: 0 });
+    const result = await handleFindBankLocation(client, { ...baseArgs, type: 'atm' });
+
+    expect(result.isError).toBeFalsy();
+    const body = result.structuredContent as Record<string, unknown>;
+    expect(body.skipped_records).toBe(1);
+    expect(String(body.skipped_note)).toMatch(/skipped/);
+    expect((body.results as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it('serves stale data when the schema changes wholesale after a warm cache', async () => {
+    let clock = Date.parse('2026-09-22T09:00:00Z');
+    let broken = false;
+    const fetchImpl = (async () =>
+      json(broken ? withNumericLatitude(true) : fixture('atm-locator-en.json'))) as typeof fetch;
+    const client = new HkmaClient({ fetchImpl, sleep: noSleep, maxRetries: 0, now: () => clock });
+
+    await client.fetchAll('atmLocator', { lang: 'en' });
+    clock += 30 * 60 * 60 * 1000;
+    broken = true;
+
+    const result = await handleFindBankLocation(client, { ...baseArgs, type: 'atm' });
+    expect(result.isError).toBeFalsy();
+    const body = result.structuredContent as Record<string, unknown>;
+    expect(body.stale).toBe(true);
+  });
+
+  it('maps an all-malformed dataset with no cache to a clean error without zod text', async () => {
+    const { fetchImpl } = routedFetch({
+      'banks-atm-locator': () => json(withNumericLatitude(true)),
+      'banks-branch-locator': () => json(emptyOther),
+      'banks-ssm-locator': () => json(emptyOther),
+    });
+    const client = new HkmaClient({ fetchImpl, sleep: noSleep, maxRetries: 0 });
+    const error = await client.fetchAll('atmLocator').catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: 'HkmaError', kind: 'schema_mismatch' });
+
+    const result = await handleFindBankLocation(client, { ...baseArgs, type: 'atm' });
+    expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).not.toMatch(/ZodError|invalid_type|expected|path/i);
+  });
+
+  it('never rethrows an unexpected internal error to the model', async () => {
+    const client = new HkmaClient({ fetchImpl: routedFetch({}).fetchImpl, maxRetries: 0 });
+    // Force a non-HkmaError out of the client.
+    client.fetchAll = (() => {
+      throw new TypeError('boom /secret/path.ts');
+    }) as unknown as typeof client.fetchAll;
+    const result = await handleGetInterestRates(client, { rate_type: 'hibor', detail: false });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).not.toContain('secret');
+  });
+
+  it('truncates echoed user text to 60 characters', async () => {
+    const { fetchImpl } = routedFetch({
+      'banks-atm-locator': () => json(fixture('atm-locator-en.json')),
+    });
+    const client = new HkmaClient({ fetchImpl, sleep: noSleep, maxRetries: 0 });
+    const result = await handleFindBankLocation(client, {
+      ...baseArgs,
+      type: 'atm',
+      place: `${'x'.repeat(90)}\u0007`,
+    });
+    expect(result.isError).toBe(true);
+    const error = String((result.structuredContent as { error: string }).error);
+    expect(error).not.toContain('x'.repeat(61));
+    expect(error).toContain('x'.repeat(60));
+  });
+});

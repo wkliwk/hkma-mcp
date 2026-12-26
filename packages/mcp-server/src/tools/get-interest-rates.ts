@@ -33,9 +33,14 @@ export const inputShape = {
     .optional(),
   from: z
     .string()
+    .length(10, 'Must be a YYYY-MM-DD date.')
     .optional()
     .describe('Start date, YYYY-MM-DD. Omit both from and to for just the latest figure.'),
-  to: z.string().optional().describe('End date, YYYY-MM-DD. Defaults to today when from is given.'),
+  to: z
+    .string()
+    .length(10, 'Must be a YYYY-MM-DD date.')
+    .optional()
+    .describe('End date, YYYY-MM-DD. Defaults to today when from is given.'),
   detail: z
     .boolean()
     .default(false)
@@ -45,6 +50,13 @@ export const inputShape = {
         'force raw rows for a specific comparison, but prefer the summary for trend questions.',
     ),
 };
+
+/**
+ * Strict for the same reason as hk_find_bank_location: a typo such as
+ * `tenure:"3m"` must be an error, not a silently dropped filter that returns
+ * the default tenor (#49).
+ */
+export const inputSchema = z.object(inputShape).strict();
 
 export function registerGetInterestRates(server: McpServer, client: HkmaClient): void {
   server.registerTool(
@@ -64,7 +76,7 @@ export function registerGetInterestRates(server: McpServer, client: HkmaClient):
         '- "3個月HIBOR而家幾多?" → {rate_type:"hibor", tenor:"3m"}\n' +
         '- "3個月HIBOR過去一個月走勢點?" → {rate_type:"hibor", tenor:"3m", from:"<30 days ago>"}\n' +
         '- "最優惠利率而家幾多?" → {rate_type:"hkd_reference"} (best_lending_rate in the reply)',
-      inputSchema: inputShape,
+      inputSchema,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (args) => handleGetInterestRates(client, args),
@@ -100,7 +112,10 @@ export async function handleGetInterestRates(
       }
     } catch (error) {
       if (error instanceof RateDateError) return errorResult(error.message, error.agentHint);
-      throw error;
+      return errorResult(
+        'Unexpected internal error.',
+        'Retry once. If it persists, tell the user the lookup failed; do not guess a rate.',
+      );
     }
 
     try {
@@ -205,7 +220,11 @@ export async function handleGetInterestRates(
       if (error instanceof HkmaError) {
         return errorResult(error.toAgentMessage(), error.agentHint);
       }
-      throw error;
+      // Never rethrow: the SDK would surface raw internal text (e.g. zod issues).
+      return errorResult(
+        'Unexpected internal error.',
+        'Retry once. If it persists, tell the user the lookup failed; do not guess a rate.',
+      );
     }
   }
 }

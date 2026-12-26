@@ -67,6 +67,17 @@ export interface LocationQuery {
   lang?: 'en' | 'tc';
 }
 
+/** Longest slice of user-supplied text that may be echoed back in a message. */
+const ECHO_MAX = 60;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
+
+/** Bound and de-control user text before it is reflected into model-facing output. */
+function clip(value: string): string {
+  const clean = value.replace(CONTROL_CHARS, ' ');
+  return clean.length > ECHO_MAX ? `${clean.slice(0, ECHO_MAX)}…` : clean;
+}
+
 export const LIMIT_DEFAULT = 10;
 /**
  * Hard ceiling regardless of what the caller asks for. Exceeding a client's
@@ -236,7 +247,7 @@ export function searchLocations(sources: TypedRecords[], query: LocationQuery): 
     const place = resolvePlace(query.place);
     if (place === undefined) {
       throw new LocationQueryError(
-        `Unknown place: ${query.place}.`,
+        `Unknown place: ${clip(query.place)}.`,
         'That is not a Hong Kong district or a neighbourhood this server knows. ' +
           'Ask the user to confirm, or retry with one of the 18 districts listed in candidates.',
         districtNamesFor(lang),
@@ -244,7 +255,7 @@ export function searchLocations(sources: TypedRecords[], query: LocationQuery): 
     }
     districts = [place.district];
     if (place.matchedAs === 'neighbourhood') {
-      resolvedPlace = `${query.place} is in ${lang === 'tc' ? place.district.tc : place.district.en}`;
+      resolvedPlace = `${clip(query.place)} is in ${lang === 'tc' ? place.district.tc : place.district.en}`;
     }
   }
 
@@ -263,7 +274,7 @@ export function searchLocations(sources: TypedRecords[], query: LocationQuery): 
     const matches = matchBanks(query.bank);
     if (matches.length === 0) {
       throw new LocationQueryError(
-        `Unknown bank: ${query.bank}.`,
+        `Unknown bank: ${clip(query.bank)}.`,
         'No Hong Kong retail bank matched. Check the spelling against candidates, ' +
           'or drop the bank filter to search every bank.',
         bankNamesFor(lang),
@@ -271,7 +282,7 @@ export function searchLocations(sources: TypedRecords[], query: LocationQuery): 
     }
     if (matches.length > 1) {
       throw new LocationQueryError(
-        `"${query.bank}" matches ${matches.length} banks.`,
+        `"${clip(query.bank)}" matches ${matches.length} banks.`,
         'Ambiguous. Ask the user which one they meant — do not pick one.',
         matches.map((m) => (lang === 'tc' ? m.bank.tc : m.bank.en)),
       );
@@ -452,7 +463,7 @@ function buildSummary(
     const district = ctx.districts[0];
     if (district !== undefined) {
       const districtName = ctx.lang === 'tc' ? district.tc : district.en;
-      return `${ctx.labelMatchCount} in ${ctx.query.placeLabel}, ${total - ctx.labelMatchCount} elsewhere in ${districtName}${showing < total ? `, showing the first ${showing}` : ''}.`;
+      return `${ctx.labelMatchCount} in ${clip(ctx.query.placeLabel)}, ${total - ctx.labelMatchCount} elsewhere in ${districtName}${showing < total ? `, showing the first ${showing}` : ''}.`;
     }
   }
   const shown = showing < total ? `, showing the first ${showing}` : '';
