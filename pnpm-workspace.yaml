@@ -4,3 +4,21 @@ packages:
 # esbuild ships a prebuilt binary that vitest needs at runtime.
 allowBuilds:
   esbuild: true
+
+# Transitive dependencies of the MCP SDK. Force patched releases (cross-spawn
+# >=7.1.1, body-parser >=2.4.0) even where the SDK's own ranges allow older ones.
+overrides:
+  cross-spawn: "^7.1.1"
+  body-parser: "^2.4.0"
+
+# Audit allow-list for `pnpm audit --prod --audit-level=high` (run in CI).
+# Every entry needs a reachability justification; remove when resolved.
+auditConfig:
+  ignoreGhsas:
+    # zod 3.x: memory exhaustion on oversized constrained collections. No 3.x
+    # patch exists (fixed in 4.6.6). Mitigated by bounded tool-input schemas
+    # (#49); a zod 4 migration is a separate change.
+    - GHSA-mrhx-c7xc-m3w5
+    # pnpm itself (pinned packageManager): a dev-time tooling issue in the
+    # global virtual store, not shipped in the published bundle. Tracked in #46.
+    - GHSA-jg5c-8mvg-5wph
