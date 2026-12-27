@@ -19,7 +19,7 @@ Ask an LLM today what HIBOR is or where the nearest Bank of China ATM is, and it
 
 ## Install
 
-Requires Node.js ≥ 22. No API key, no account, no configuration.
+Requires Node.js ≥ 22. No API key, no account, no configuration. On an older Node the server exits immediately with a one-line `hkma-mcp needs Node >= 22` message on stderr. Set `HKMA_MCP_DEBUG=1` to include the full stack trace in fatal errors.
 
 **Claude Code:**
 

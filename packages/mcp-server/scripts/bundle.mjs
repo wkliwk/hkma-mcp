@@ -20,7 +20,10 @@ await build({
   outfile,
   bundle: true,
   platform: 'node',
-  target: 'node22',
+  // Syntax target is lower than the supported runtime (>=22) on purpose: the file
+  // must still parse on an older Node so the version guard in src/startup.ts can
+  // print a clear message instead of a SyntaxError.
+  target: 'node18',
   format: 'esm',
   // The SDK and zod are bundled too, so the published package has zero
   // runtime dependencies — nothing for npx to fail to resolve.
