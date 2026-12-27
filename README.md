@@ -102,6 +102,20 @@ All from the [Hong Kong Monetary Authority Open API](https://apidocs.hkma.gov.hk
 
 **The upstream API is intermittently unavailable.** During development it returned HTTP 502 or timed out on a meaningful fraction of calls — an [Alibaba Cloud load balancer](https://apidocs.hkma.gov.hk/) reporting a dead backend, not a rate limit or a block. This server retries with backoff, and serves a cached value (clearly labelled with its age) rather than failing outright when the upstream is down. If no cached value exists, it says so plainly instead of guessing.
 
+## Data and terms
+
+This is an **unofficial** project. It is not published, endorsed, sponsored or affiliated with the Hong Kong Monetary Authority (HKMA). All data comes from the HKMA Open API and is the property of the HKMA.
+
+- **Source and attribution.** Data: Hong Kong Monetary Authority, [HKMA Open API](https://apidocs.hkma.gov.hk/). Each response names its HKMA source and the date of the figure.
+- **Terms.** Use of the HKMA APIs and their data is governed by the HKMA's [Terms and Conditions of Use](https://www.hkma.gov.hk/eng/other-information/terms-and-conditions-of-use/) (checked 2026-12-27; they may be amended without notice). As written there, they include:
+  - "Unless otherwise stated, the HKMA is the owner of the copyright and any other intellectual property right of the Information and the APIs."
+  - Use must give "proper attribution to the HKMA and the Website by identifying clearly the source of the Information", and the Information "must be reproduced accurately without any modification".
+  - "You shall not use the HKMA's name, trademarks or logos in a way from which a connection or affiliation with the HKMA can reasonably be inferred or implied".
+  - The Information is "provided on an 'AS IS' basis and for reference only", and nothing in it "constitutes legal, financial or other professional advice".
+  - Anyone building software on the APIs must "require end-users of your software ... to comply with ... the Terms and applicable law and regulations". By using this server you are using the HKMA APIs and are bound by those terms. Read them yourself; this summary is not a substitute.
+- **Licence scope.** The [MIT licence](./LICENSE) covers this project's code only. It does not cover, and grants no rights in, HKMA data.
+- **Not advice.** Rates and locations are indicative, reported with their source date, and may be out of date or incomplete. They are not an offer, financial advice or a recommendation. Verify with the HKMA or the bank before relying on them.
+
 ## What this deliberately does not do
 
 - **HKMA data only.** Every tool wraps an official HKMA public endpoint. Comparing products across individual banks' own APIs (HSBC, Hang Seng, BOCHK, Standard Chartered's Open Banking Phase I) is out of scope here — that would mean reading each bank's own API, a different data source with its own reliability and terms, and belongs in a separate project.

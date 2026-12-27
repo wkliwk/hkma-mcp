@@ -1,7 +1,7 @@
 {
   "name": "hkma-mcp",
   "version": "0.1.0",
-  "description": "MCP server for the official HKMA Open API \u2014 Hong Kong bank ATM/branch search, HIBOR and HKD interest rates. No credentials, no scraping.",
+  "description": "Unofficial MCP server for the HKMA Open API (not affiliated with the HKMA) \u2014 Hong Kong bank ATM/branch search, HIBOR and HKD interest rates. No credentials, no scraping.",
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -16,6 +16,13 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wkliwk/hkma-mcp.git"
+  },
+  "author": {
+    "name": "wkliwk",
+    "url": "https://github.com/wkliwk"
+  },
+  "bugs": {
+    "url": "https://github.com/wkliwk/hkma-mcp/issues"
   },
   "homepage": "https://github.com/wkliwk/hkma-mcp#readme",
   "type": "module",
