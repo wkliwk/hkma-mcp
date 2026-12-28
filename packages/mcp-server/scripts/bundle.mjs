@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chmodSync } from 'node:fs';
+import { chmodSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 /**
  * Bundles the server for npm publish.
@@ -12,6 +12,9 @@ import { fileURLToPath } from 'node:url';
  * nothing for is one less way for a stranger's install to fail (#38).
  */
 import { build } from 'esbuild';
+
+// Never ship leftovers from a previous tsc build (#45).
+rmSync(new URL('../dist', import.meta.url), { recursive: true, force: true });
 
 const outfile = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
@@ -34,6 +37,8 @@ await build({
   // installed tarball standalone, not by any unit test).
   external: [],
   sourcemap: false,
+  // Keep the licence notices of bundled third-party code (#45).
+  legalComments: 'eof',
   logLevel: 'info',
 });
 

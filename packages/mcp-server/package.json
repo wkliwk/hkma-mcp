@@ -1,7 +1,7 @@
 {
   "name": "hkma-mcp",
   "version": "0.1.0",
-  "description": "MCP server for the official HKMA Open API \u2014 Hong Kong bank ATM/branch search, HIBOR and HKD interest rates. No credentials, no scraping.",
+  "description": "MCP server for the official HKMA Open API — Hong Kong bank ATM/branch search, HIBOR and HKD interest rates. No credentials, no scraping.",
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -24,7 +24,9 @@
     "hkma-mcp": "./dist/index.js"
   },
   "files": [
-    "dist"
+    "dist/index.js",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22"
@@ -33,8 +35,11 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc --build && chmod +x dist/index.js",
+    "clean": "node scripts/clean.mjs",
+    "build": "node scripts/clean.mjs && tsc --build && chmod +x dist/index.js",
     "build:publish": "node scripts/bundle.mjs",
+    "check:pack": "node scripts/check-pack.mjs",
+    "prepack": "node scripts/prepack.mjs",
     "start": "node dist/index.js"
   },
   "dependencies": {
