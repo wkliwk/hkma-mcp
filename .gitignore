@@ -6,3 +6,5 @@ coverage/
 .env
 .env.*
 !.env.example
+packages/mcp-server/README.md
+packages/mcp-server/LICENSE
